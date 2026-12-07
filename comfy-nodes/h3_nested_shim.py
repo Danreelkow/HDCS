@@ -1,5 +1,5 @@
-"""H3 NestedTensor -> dense shim for plain-tensor latent ops (LBH123 upscaler).
-Dense -> passthrough. If input is nested, convert via to_padded_tensor(0.0)."""
+"""H3 NestedTensor -> dense shim. Duck-type check: anything with to_padded_tensor that
+isn't a plain Tensor gets converted; plain tensors pass through."""
 import torch
 
 class H3NestedToDense:
@@ -12,12 +12,16 @@ class H3NestedToDense:
 
     def run(self, latent):
         s = latent["samples"]
-        if isinstance(s, torch.nested.nested_tensor.NestedTensor) or (hasattr(s, "to_padded_tensor") and not isinstance(s, torch.Tensor)):
-            try:
-                s = s.to_padded_tensor(0.0)
-            except Exception:
-                s = torch.nested.to_padded_tensor(s, 0.0)
-        return ({"samples": s},)
+        if isinstance(s, torch.Tensor):
+            dense = s
+        elif hasattr(s, "to_padded_tensor"):
+            dense = s.to_padded_tensor(0.0)
+        elif hasattr(s, "to_dense"):
+            dense = s.to_dense()
+        else:
+            dense = torch.nested.to_padded_tensor(torch.nested.nested_tensor(list(s)), 0.0) \
+                if not isinstance(s, torch.Tensor) else s
+        return ({"samples": dense},)
 
 NODE_CLASS_MAPPINGS = {"H3NestedToDense": H3NestedToDense}
 NODE_DISPLAY_NAME_MAPPINGS = {"H3NestedToDense": "H3 Nested->Dense Shim"}
